@@ -1,8 +1,39 @@
 import './components/project-card.js';
-import { buildTechIndex, countTechnologies, makeAcronym } from './utils/projectTools.js';
+import { Project } from './utils/project.js';
+import { buildTechIndex, groupTechByCategory, makeAcronym } from './utils/projectTools.js';
+
+const STORAGE_KEY = 'submittedProjects';
+const CATEGORY_ORDER = ['Hardware', 'Web', 'Language', 'Other'];
 
 let projectInstances = [];
+let savedProjects = loadSaved(); // only user-submitted projects are persisted
 const base = "";
+
+function loadSaved() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+        const projects = [];
+        raw.forEach(item => {
+            try {
+                projects.push(new Project(item));
+            } catch (err) {
+                console.warn('Skipped invalid saved project:', err.message);
+            }
+        });
+        return projects;
+    } catch (err) {
+        console.warn('Could not read saved projects:', err);
+        return [];
+    }
+}
+
+function saveProjects() {
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(savedProjects));
+    } catch (err) {
+        console.error('Could not save projects:', err);
+    }
+}
 
 document.addEventListener('DOMContentLoaded', async () => {
     const displayArea = document.getElementById('project-display-area');
@@ -22,7 +53,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    // Make every project use the same shape (fixes the tech / technologiesUsed bug)
     function normalizeProject(project) {
         return {
             title: project.title || 'Untitled',
@@ -42,7 +72,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             const data = await response.json();
-            projectInstances = data.map(normalizeProject);
+            // Server projects first, then the ones saved in this browser
+            projectInstances = [...data.map(normalizeProject), ...savedProjects];
             renderProjects(projectInstances);
             renderTechCounts();
         } catch (error) {
@@ -72,23 +103,27 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    // Tech Usage summary in the sidebar
+    // Tech Usage sidebar, grouped by category
     function renderTechCounts() {
         if (!techUsageList) return;
         techUsageList.replaceChildren();
 
-        const counts = countTechnologies(projectInstances);
-        Object.entries(counts)
-            .sort((a, b) => b[1] - a[1])
-            .forEach(([tech, count]) => {
-                const li = document.createElement('li');
-                li.className = 'asideText';
-                li.textContent = `${tech}: ${count} project${count === 1 ? '' : 's'}`;
-                techUsageList.appendChild(li);
-            });
+        const groups = groupTechByCategory(projectInstances);
+        CATEGORY_ORDER.filter(category => groups[category]).forEach(category => {
+            const items = Object.values(groups[category])
+                .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+                .map(t => `${t.name} (${t.count})`)
+                .join(', ');
+
+            const li = document.createElement('li');
+            li.className = 'asideText';
+            const heading = document.createElement('strong');
+            heading.textContent = category;
+            li.append(heading, `: ${items}`);
+            techUsageList.appendChild(li);
+        });
     }
 
-    // Search using the ETL index
     searchInput.addEventListener('input', () => {
         const query = searchInput.value.trim().toLowerCase();
 
@@ -108,16 +143,40 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderProjects(projectInstances.filter(p => matchedTitles.has(p.title)));
     });
 
+    function showStatus(message, color) {
+        statusDiv.textContent = message;
+        statusDiv.style.color = color;
+    }
+
     submissionForm.addEventListener('submit', async (e) => {
         e.preventDefault();
 
-        const title = document.getElementById('new-title').value.trim();
-        const desc = document.getElementById('new-desc').value.trim();
-        const tech = document.getElementById('new-tech').value.split(',').map(t => t.trim()).filter(Boolean);
+        // 1) Build + validate locally. Project's private #validate throws clear messages.
+        let project;
+        try {
+            project = new Project({
+                title: document.getElementById('new-title').value,
+                description: document.getElementById('new-desc').value,
+                technologiesUsed: document.getElementById('new-tech').value
+            });
+        } catch (err) {
+            showStatus('Failed: ' + err.message, 'red');
+            return;
+        }
 
+        // 2) Reject duplicate titles (case-insensitive)
+        const titleTaken = projectInstances.some(
+            p => p.title.toLowerCase() === project.title.toLowerCase()
+        );
+        if (titleTaken) {
+            showStatus('Failed: A project with that title already exists.', 'red');
+            return;
+        }
+
+        // 3) Server-side validation + CSRF
         const csrfToken = await getCsrfToken();
         if (!csrfToken) {
-            statusDiv.textContent = 'Security token missing.';
+            showStatus('Security token missing.', 'red');
             return;
         }
 
@@ -128,25 +187,30 @@ document.addEventListener('DOMContentLoaded', async () => {
                     'Content-Type': 'application/json',
                     'csrf-token': csrfToken
                 },
-                body: JSON.stringify({ title, desc, tech })
+                body: JSON.stringify({
+                    title: project.title,
+                    desc: project.description,
+                    tech: project.technologiesUsed
+                })
             });
 
             if (response.ok) {
-                projectInstances.push(normalizeProject({ title, description: desc, technologiesUsed: tech }));
+                // 4) Persist and render
+                savedProjects.push(project);
+                saveProjects();
+                projectInstances.push(project);
+
                 searchInput.value = '';
                 renderProjects(projectInstances);
                 renderTechCounts();
                 submissionForm.reset();
-                statusDiv.textContent = 'Project added successfully!';
-                statusDiv.style.color = 'green';
+                showStatus('Project added successfully!', 'green');
             } else {
                 const errData = await response.json();
-                statusDiv.textContent = 'Failed: ' + (errData.errors?.map(e => e.msg).join(', ') || 'Error');
-                statusDiv.style.color = 'red';
+                showStatus('Failed: ' + (errData.errors?.map(e => e.msg).join(', ') || 'Error'), 'red');
             }
         } catch (err) {
-            statusDiv.textContent = 'Server communication error.';
-            statusDiv.style.color = 'red';
+            showStatus('Server communication error.', 'red');
         }
     });
 
