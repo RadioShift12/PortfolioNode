@@ -1,5 +1,5 @@
 import './components/project-card.js';
-import { Project } from './utils/project.js';
+import { Project } from './modules/project.js';
 import { buildTechIndex, groupTechByCategory, makeAcronym } from './utils/projectTools.js';
 
 const STORAGE_KEY = 'submittedProjects';
