@@ -58,9 +58,18 @@
 
             <div class="search-container">
                 <input type="text" id="project-search" placeholder="Search by technology (e.g. Arduino, CSS)...">
+                <label for="project-sort">Sort by:</label>
+                <select id="project-sort">
+                    <option value="default">Default order</option>
+                    <option value="title-asc">Title (A–Z)</option>
+                    <option value="title-desc">Title (Z–A)</option>
+                    <option value="tech-count">Most technologies</option>
+                </select>
             </div>
 
             <div id="project-display-area"></div>
+            <h2>Future Projects</h2>
+            <div id="future-project-area"></div>
 
             <article id="submission-container">
                 <h2>Submit a New Project</h2>
@@ -104,6 +113,9 @@
                 </ul>
                 <h2>Tech Usage</h2>
                 <ul id="tech-usage"></ul>
+
+                <h2>Project Summary</h2>
+                <ul id="project-summary"></ul>
             </aside>
         </section>
 

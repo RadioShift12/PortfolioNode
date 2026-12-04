@@ -1,7 +1,10 @@
 import './components/project-card.js';
 import { Project } from '../modules/project.js';
-import { buildTechIndex, groupTechByCategory, makeAcronym } from './utils/projectTools.js';
-
+import {
+    buildTechIndex, groupTechByCategory, makeAcronym,
+    isPlanned, sortProjects, buildProjectSummary
+} from './utils/projectTools.js';
+import { ProjectError, ProjectValidationError, DuplicateProjectError } from '../modules/errors.js';
 const STORAGE_KEY = 'submittedProjects';
 const CATEGORY_ORDER = ['Hardware', 'Web', 'Language', 'Other'];
 
@@ -42,6 +45,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const searchInput = document.getElementById('project-search');
     const techUsageList = document.getElementById('tech-usage');
 
+    const sortSelect = document.getElementById('project-sort');
+    const futureArea = document.getElementById('future-project-area');
+    const summaryList = document.getElementById('project-summary');
+
     async function getCsrfToken() {
         try {
             const res = await fetch(base + '/api/csrf-token');
@@ -58,7 +65,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             title: project.title || 'Untitled',
             description: project.description || project.desc || '',
             image: project.image || 'profile.jpg',
-            technologiesUsed: project.technologiesUsed || project.tech || []
+            technologiesUsed: project.technologiesUsed || project.tech || [],
+            status: project.status || 'completed'
         };
     }
 
@@ -74,33 +82,68 @@ document.addEventListener('DOMContentLoaded', async () => {
             const data = await response.json();
             // Server projects first, then the ones saved in this browser
             projectInstances = [...data.map(normalizeProject), ...savedProjects];
-            renderProjects(projectInstances);
-            renderTechCounts();
+            refreshAll();
         } catch (error) {
             console.error('Fetch Error:', error);
             displayArea.textContent = 'Error loading projects from server.';
         }
     }
 
-    function renderProjects(list) {
-        displayArea.replaceChildren();
+        function renderProjects(list, container = displayArea, emptyText = 'No projects found.') {
+        container.replaceChildren();
 
         if (list.length === 0) {
             const emptyMsg = document.createElement('p');
-            emptyMsg.textContent = 'No projects found.';
-            displayArea.appendChild(emptyMsg);
+            emptyMsg.textContent = emptyText;
+            container.appendChild(emptyMsg);
             return;
         }
 
-        list.forEach(project => {
+        const cards = list.map(project => {
             const card = document.createElement('project-card');
             card.setAttribute('title', project.title);
             card.setAttribute('description', project.description);
             card.setAttribute('tech', project.technologiesUsed.join(','));
             card.setAttribute('image', project.image);
             card.setAttribute('acronym', makeAcronym(project.title));
-            displayArea.appendChild(card);
+            return card;
         });
+        container.append(...cards);
+    }
+
+    // Search, then sort, then split into built and planned
+    function updateView() {
+        const query = searchInput.value.trim().toLowerCase();
+        let visible = projectInstances;
+
+        if (query) {
+            const matchedTitles = new Set(
+                Object.entries(buildTechIndex(projectInstances))
+                    .filter(([tech]) => tech.includes(query))
+                    .flatMap(([, titles]) => titles)
+            );
+            visible = visible.filter(p => matchedTitles.has(p.title));
+        }
+
+        const sorted = sortProjects(visible, sortSelect.value);
+        renderProjects(sorted.filter(p => !isPlanned(p)));
+        renderProjects(sorted.filter(isPlanned), futureArea, 'No future projects found.');
+    }
+
+    function renderSummary() {
+        const items = buildProjectSummary(projectInstances).map(line => {
+            const li = document.createElement('li');
+            li.className = 'asideText';
+            li.textContent = line;
+            return li;
+        });
+        summaryList.replaceChildren(...items);
+    }
+
+    function refreshAll() {
+        updateView();
+        renderTechCounts();
+        renderSummary();
     }
 
     // Tech Usage sidebar, grouped by category
@@ -108,7 +151,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!techUsageList) return;
         techUsageList.replaceChildren();
 
-        const groups = groupTechByCategory(projectInstances);
+        const groups = groupTechByCategory(projectInstances.filter(p => !isPlanned(p)));
         CATEGORY_ORDER.filter(category => groups[category]).forEach(category => {
             const items = Object.values(groups[category])
                 .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
@@ -124,24 +167,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    searchInput.addEventListener('input', () => {
-        const query = searchInput.value.trim().toLowerCase();
-
-        if (!query) {
-            renderProjects(projectInstances);
-            return;
-        }
-
-        const index = buildTechIndex(projectInstances);
-        const matchedTitles = new Set();
-        Object.keys(index).forEach(tech => {
-            if (tech.includes(query)) {
-                index[tech].forEach(title => matchedTitles.add(title));
-            }
-        });
-
-        renderProjects(projectInstances.filter(p => matchedTitles.has(p.title)));
-    });
+    searchInput.addEventListener('input', updateView);
+    sortSelect.addEventListener('change', updateView);
 
     function showStatus(message, color) {
         statusDiv.textContent = message;
@@ -151,27 +178,34 @@ document.addEventListener('DOMContentLoaded', async () => {
     submissionForm.addEventListener('submit', async (e) => {
         e.preventDefault();
 
-        // 1) Build + validate locally. Project's private #validate throws clear messages.
-        let project;
+       
+                let project;
         try {
             project = new Project({
                 title: document.getElementById('new-title').value,
                 description: document.getElementById('new-desc').value,
                 technologiesUsed: document.getElementById('new-tech').value
             });
+
+            const titleTaken = projectInstances.some(
+                p => p.title.toLowerCase() === project.title.toLowerCase()
+            );
+            if (titleTaken) throw new DuplicateProjectError(project.title);
         } catch (err) {
-            showStatus('Failed: ' + err.message, 'red');
+            if (!(err instanceof ProjectError)) throw err; // a real bug, don't hide it
+
+            showStatus(`Failed: ${err.message}`, 'red');
+
+            // Jump to the first field that has a problem
+            const field = err instanceof ProjectValidationError ? err.errors[0].field : err.field;
+            const inputIds = { title: 'new-title', description: 'new-desc', technologiesUsed: 'new-tech' };
+            document.getElementById(inputIds[field])?.focus();
             return;
         }
 
-        // 2) Reject duplicate titles (case-insensitive)
-        const titleTaken = projectInstances.some(
-            p => p.title.toLowerCase() === project.title.toLowerCase()
-        );
-        if (titleTaken) {
-            showStatus('Failed: A project with that title already exists.', 'red');
-            return;
-        }
+
+
+
 
         // 3) Server-side validation + CSRF
         const csrfToken = await getCsrfToken();
@@ -201,8 +235,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 projectInstances.push(project);
 
                 searchInput.value = '';
-                renderProjects(projectInstances);
-                renderTechCounts();
+                refreshAll();
                 submissionForm.reset();
                 showStatus('Project added successfully!', 'green');
             } else {

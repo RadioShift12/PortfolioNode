@@ -1,4 +1,6 @@
 // Part 3: Object-Oriented Implementation
+import { RequiredFieldError, LengthError, ProjectValidationError } from './errors.js';
+
 
 export class Project {
     #id;
@@ -28,29 +30,29 @@ export class Project {
         return result;
     }
 
-    #validate() {
+        #validate() {
         const errors = [];
 
         if (!this.title) {
-            errors.push('Title is required.');
+            errors.push(new RequiredFieldError('title', 'Title is required.'));
         } else if (this.title.length > 80) {
-            errors.push('Title must be 80 characters or fewer.');
+            errors.push(new LengthError('title', 'Title must be 80 characters or fewer.'));
         }
 
         if (!this.description) {
-            errors.push('Description is required.');
+            errors.push(new RequiredFieldError('description', 'Description is required.'));
         } else if (this.description.length < 10) {
-            errors.push('Description must be at least 10 characters.');
+            errors.push(new LengthError('description', 'Description must be at least 10 characters.'));
         }
 
         if (this.technologiesUsed.length === 0) {
-            errors.push('Add at least one technology tag.');
+            errors.push(new RequiredFieldError('technologiesUsed', 'Add at least one technology tag.'));
         } else if (this.technologiesUsed.some(t => t.length > 30)) {
-            errors.push('Each technology tag must be 30 characters or fewer.');
+            errors.push(new LengthError('technologiesUsed', 'Each technology tag must be 30 characters or fewer.'));
         }
 
         if (errors.length > 0) {
-            throw new Error(errors.join(' '));
+            throw new ProjectValidationError(errors);
         }
     }
 

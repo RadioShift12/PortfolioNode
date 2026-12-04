@@ -77,3 +77,45 @@ export function makeAcronym(title) {
     const words = (title || '').match(/[A-Za-z]+/g) || [];
     return words.map(word => word[0].toUpperCase()).join('') || '?';
 }
+
+
+
+export const isPlanned = project => project.status === 'planned';
+
+const SORTERS = {
+    'title-asc': (a, b) => a.title.localeCompare(b.title),
+    'title-desc': (a, b) => b.title.localeCompare(a.title),
+    'tech-count': (a, b) => b.technologiesUsed.length - a.technologiesUsed.length
+};
+
+export function sortProjects(projects = [], sortBy = 'default') {
+    return Object.hasOwn(SORTERS, sortBy) ? [...projects].sort(SORTERS[sortBy]) : [...projects];
+}
+
+const plural = (count, word, pluralWord = `${word}s`) =>
+    `${count} ${count === 1 ? word : pluralWord}`;
+
+export function buildProjectSummary(projects = [], { topCount = 3, emptyText = 'No projects yet.' } = {}) {
+    if (projects.length === 0) return [emptyText];
+
+    const built = projects.filter(project => !isPlanned(project));
+    const groups = groupTechByCategory(built);
+
+    const topTech = Object.values(groups)
+        .flatMap(group => Object.values(group))
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+        .slice(0, topCount)
+        .map(({ name, count }) => `${name} (${count})`)
+        .join(', ');
+
+    const breakdown = Object.entries(groups)
+        .map(([category, techs]) =>
+            `${category}: ${plural(Object.keys(techs).length, 'technology', 'technologies')}`)
+        .join(', ');
+
+    return [
+        `${plural(built.length, 'project')} built, ${projects.length - built.length} planned`,
+        `Most used: ${topTech || 'none yet'}`,
+        `Breakdown: ${breakdown || 'none yet'}`
+    ];
+}

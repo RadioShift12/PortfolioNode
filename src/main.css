@@ -333,3 +333,15 @@ input.valid, textarea.valid {
     margin-bottom: 6px;
     font-style: normal;
 }
+
+#project-sort {
+    width: 100%;
+    padding: 8px;
+    margin-top: 5px;
+    border: 1px solid rgb(203, 212, 225);
+    border-radius: 4px;
+}
+
+#project-summary {
+    padding-left: 18px;
+}

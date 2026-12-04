@@ -16,5 +16,19 @@
         "image": "site.png",
         "description": "A portfolio website to showcase my projects and skills.",
         "technologiesUsed": ["HTML", "CSS", "JavaScript"]
+    },
+    {
+        "title": "Custom Vr Controllers",
+        "image": "placeholder.png",
+        "description": "A pair of custom vr controllers build to improve on current designs via hall effect joysticks, no base or ir tracking for freedom of movement, work with any headset using Steam VR, and more battery life.",
+        "technologiesUsed": ["ESP32", "C++", "3D Printing", "Custom PCBs", "9DOF IMU"],
+        "status": "planned"
+    },
+    {
+        "title": "Bulk Storage System",
+        "image": "placeholder.png",
+        "description": "A system of boxes tightly packed together to store materials and parts for future projects. Using a automated system to move them, it will allow for more storage due to ignoring the limits of a normal hand.",
+        "technologiesUsed": ["Nema 17", "Arduino", "3D Printing","C++", "UI"],
+        "status": "planned"
     }
 ]
